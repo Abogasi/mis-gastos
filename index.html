@@ -85,7 +85,7 @@ code{word-break:break-all;background:var(--soft);padding:10px;border-radius:10px
     <input class="field" id="quickIn" placeholder="3500 café  ·  +50000 ventas" autocomplete="off" enterkeyhint="done" aria-label="Registro rápido">
     <button class="btn pri" aria-label="Guardar">Anotar</button>
   </form>
-  <button class="btn full" id="pasteBtn">📋 Pegar pago de Apple Pay</button>
+  <button class="btn full" id="pasteBtn">📋 Pegar pagos de Apple Pay</button>
   <div class="chips scroll" id="repeat"></div>
   <div id="due" class="app"></div>
   <section class="card">
@@ -410,19 +410,31 @@ function paySheet(){
     <div>En <b>Atajos → Automatización → +</b>, elige <b>Cartera / Transacción</b> y marca <b>Ejecutar inmediatamente</b>.</div>
     <div class="lbl">Opción A: si usas la app desde Safari</div><div class="mut">Acción “Abrir URL”, reemplazando MONTO y COMERCIO por las variables:</div><code>${esc(url)}</code>
     <button type="button" class="btn" id="cp">Copiar plantilla</button>
-    <div class="lbl">Opción B: si la agregaste a la pantalla de inicio</div><div class="mut">iOS guarda por separado los datos de Safari y los del ícono. En Atajos usa la acción “Texto” con <b>APPLEPAY MONTO COMERCIO</b> y luego “Copiar al portapapeles”. Después abre la app y toca “Pegar pago de Apple Pay”.</div>`)
+    <div class="lbl">Opción B: si la agregaste a la pantalla de inicio</div><div class="mut">iOS guarda por separado los datos de Safari y los del ícono. En Atajos usa la acción “Texto” con <b>APPLEPAY MONTO COMERCIO</b> y luego “Copiar al portapapeles”. Después abre la app y toca “Pegar pagos de Apple Pay”.</div>`)
   .querySelector('#cp').onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('Plantilla copiada'),()=>toast('Mantén presionado el texto para copiarlo'));
 }
 function confirmSheet(title,text,label,fn){sheet(title,`<div class="mut">${text}</div><button class="btn bad">${label}</button>`,()=>{fn()})}
 
-/* Texto copiado por Atajos: "APPLEPAY $5.990 Copec" */
+/* Texto de Atajos, uno o varios pagos: "APPLEPAY 2026-12-28 13:05 $5.990 Copec" (fecha y hora opcionales) */
 function addPaste(text){
-  const m=String(text).trim().match(/^APPLE ?PAY\s+([\s\S]+)$/i),p=m&&parseQuick(m[1].replace(/\s+/g,' '));
-  if(!p)return toast('No hay un pago copiado. Revisa tu atajo.');
-  const data={...p,method:'applepay',source:'applepay'};
-  if(S.exp.some(x=>x.method==='applepay'&&x.date===today()&&x.amount===p.amount&&x.desc===p.desc))
-    return toast('Ese pago ya está anotado','Anotar igual',()=>add(data));
-  add(data);
+  const found=String(text).split(/(?=APPLE ?PAY\s)/i).map(t=>{
+    let body=t.match(/^APPLE ?PAY\s+([\s\S]+)$/i)?.[1].replace(/\s+/g,' ').trim();if(!body)return null;
+    const when=body.match(/^(\d{4}-\d{2}-\d{2}) (\d{1,2}:\d{2}) /);if(when)body=body.slice(when[0].length);
+    const p=parseQuick(body);if(!p)return null;
+    const date=when&&validDate(when[1])&&when[1]<=today()?when[1]:today();
+    return{...p,date,time:when?when[2].padStart(5,'0'):new Date().toTimeString().slice(0,5),stamped:!!when,method:'applepay',source:'applepay'};
+  }).filter(Boolean);
+  if(!found.length)return toast('No hay pagos copiados. Revisa tu atajo.');
+  const old=[...S.exp];
+  const fresh=found.filter(n=>!old.some(x=>x.method==='applepay'&&x.date===n.date&&x.amount===n.amount&&x.desc===n.desc&&(!n.stamped||x.time===n.time)));
+  if(!fresh.length)return toast('Esos pagos ya estaban anotados');
+  const added=fresh.map(n=>cleanExp({...n,id:uid('g_'),category:guess(n.desc)}));
+  const before=sum(inMonth(today().slice(0,7)));
+  S.exp.unshift(...added);save();render();
+  const after=sum(inMonth(today().slice(0,7))),L=limit(),skipped=found.length-fresh.length;
+  let msg=`${added.length} pago${added.length>1?'s':''} anotado${added.length>1?'s':''}: ${clp(sum(added))}${skipped?` (${skipped} ya estaba${skipped>1?'n':''})`:''}`;
+  if(S.alerts&&L&&[S.pct,100].some(q=>before<L*q/100&&after>=L*q/100)){msg=`⚠️ Llevas el ${Math.floor(after/L*100)}% de tu límite mensual`;notify('Mis Gastos',msg)}
+  toast(msg,'Deshacer',()=>{S.exp=S.exp.filter(x=>!added.some(n=>n.id===x.id));save();render()});
 }
 $('#pasteBtn').onclick=()=>{if(!navigator.clipboard?.readText)return toast('Pega el texto en la casilla rápida');navigator.clipboard.readText().then(addPaste,()=>toast('No se pudo leer lo copiado'))};
 
