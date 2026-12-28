@@ -85,6 +85,7 @@ code{word-break:break-all;background:var(--soft);padding:10px;border-radius:10px
     <input class="field" id="quickIn" placeholder="3500 café  ·  +50000 ventas" autocomplete="off" enterkeyhint="done" aria-label="Registro rápido">
     <button class="btn pri" aria-label="Guardar">Anotar</button>
   </form>
+  <button class="btn full" id="pasteBtn">📋 Pegar pago de Apple Pay</button>
   <div class="chips scroll" id="repeat"></div>
   <div id="due" class="app"></div>
   <section class="card">
@@ -409,10 +410,21 @@ function paySheet(){
     <div>En <b>Atajos → Automatización → +</b>, elige <b>Cartera / Transacción</b> y marca <b>Ejecutar inmediatamente</b>.</div>
     <div class="lbl">Opción A: si usas la app desde Safari</div><div class="mut">Acción “Abrir URL”, reemplazando MONTO y COMERCIO por las variables:</div><code>${esc(url)}</code>
     <button type="button" class="btn" id="cp">Copiar plantilla</button>
-    <div class="lbl">Opción B: si la agregaste a la pantalla de inicio</div><div class="mut">iOS guarda por separado los datos de Safari y los del ícono. En Atajos usa “Copiar al portapapeles” con el texto <b>MONTO COMERCIO</b>, abre la app desde el ícono, pega en “Rápido” y toca Anotar.</div>`)
+    <div class="lbl">Opción B: si la agregaste a la pantalla de inicio</div><div class="mut">iOS guarda por separado los datos de Safari y los del ícono. En Atajos usa la acción “Texto” con <b>APPLEPAY MONTO COMERCIO</b> y luego “Copiar al portapapeles”. Después abre la app y toca “Pegar pago de Apple Pay”.</div>`)
   .querySelector('#cp').onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('Plantilla copiada'),()=>toast('Mantén presionado el texto para copiarlo'));
 }
 function confirmSheet(title,text,label,fn){sheet(title,`<div class="mut">${text}</div><button class="btn bad">${label}</button>`,()=>{fn()})}
+
+/* Texto copiado por Atajos: "APPLEPAY $5.990 Copec" */
+function addPaste(text){
+  const m=String(text).trim().match(/^APPLE ?PAY\s+([\s\S]+)$/i),p=m&&parseQuick(m[1].replace(/\s+/g,' '));
+  if(!p)return toast('No hay un pago copiado. Revisa tu atajo.');
+  const data={...p,method:'applepay',source:'applepay'};
+  if(S.exp.some(x=>x.method==='applepay'&&x.date===today()&&x.amount===p.amount&&x.desc===p.desc))
+    return toast('Ese pago ya está anotado','Anotar igual',()=>add(data));
+  add(data);
+}
+$('#pasteBtn').onclick=()=>{if(!navigator.clipboard?.readText)return toast('Pega el texto en la casilla rápida');navigator.clipboard.readText().then(addPaste,()=>toast('No se pudo leer lo copiado'))};
 
 /* ---------- respaldo ---------- */
 function download(content,name,type){
