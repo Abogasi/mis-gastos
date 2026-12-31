@@ -32,6 +32,7 @@ h2{font-size:14px;margin:0 0 10px}
 .track{height:8px;background:var(--soft);border-radius:9px;overflow:hidden;margin-top:6px}
 .fill{height:100%;background:var(--acc);border-radius:9px}
 .fill.warn{background:var(--warn)}.fill.over{background:var(--bad)}
+input[type=date].field{-webkit-appearance:none;appearance:none;display:block;text-align:left;max-width:100%;min-height:46px}
 .field{width:100%;background:var(--soft);border:1.5px solid transparent;border-radius:13px;padding:11px 12px;font-size:16px;outline:0;min-width:0}
 .field:focus{border-color:var(--acc)}
 .row{display:flex;gap:8px;align-items:center}
@@ -137,7 +138,7 @@ code{word-break:break-all;background:var(--soft);padding:10px;border-radius:10px
 
 <script>
 'use strict';
-const K={exp:'mis_gastos_clp_v1',rec:'mis_gastos_rec_v1',day:'mis_gastos_budget_v1',month:'mis_gastos_month_budget_v1',income:'mis_gastos_income_v1',pct:'mis_gastos_alert_pct_v1',alerts:'mis_gastos_alerts_enabled_v1',theme:'mis_gastos_theme_v1',cats:'mis_gastos_cat_budget_v1',inc:'mis_gastos_ingresos_v1',seen:'mis_gastos_pagos_vistos_v1',freq:'mis_gastos_sueldo_freq_v1',payday:'mis_gastos_dia_pago_v1',since:'mis_gastos_sueldo_desde_v1',backup:'mis_gastos_last_backup_v1'};
+const K={exp:'mis_gastos_clp_v1',rec:'mis_gastos_rec_v1',day:'mis_gastos_budget_v1',month:'mis_gastos_month_budget_v1',income:'mis_gastos_income_v1',pct:'mis_gastos_alert_pct_v1',alerts:'mis_gastos_alerts_enabled_v1',theme:'mis_gastos_theme_v1',cats:'mis_gastos_cat_budget_v1',inc:'mis_gastos_ingresos_v1',seen:'mis_gastos_pagos_vistos_v1',freq:'mis_gastos_sueldo_freq_v1',payday:'mis_gastos_dia_pago_v1',since:'mis_gastos_sueldo_desde_v1',wincome:'mis_gastos_sueldo_semanal_v1',week:'mis_gastos_tope_semanal_v1',backup:'mis_gastos_last_backup_v1'};
 const CATS=[['comida','Comida','🍔','almuerzo|cena|desayuno|sushi|pizza|mcdonalds?|burger|pan|panaderia|restaurante?|comida|rappi|pedidos ?ya|kfc|subway|dominos|completo|empanadas?'],
 ['cafe','Café / Snack','☕','cafe|cafeteria|starbucks|juan valdez|snack|bebida|helado|dulces?|dunkin|castano'],
 ['super','Super','🛒','lider|jumbo|unimarc|tottus|santa isabel|acuenta|super|supermercado|mercado|feria|alvi|almacen|minimarket'],
@@ -191,12 +192,14 @@ const payKey=x=>[x.date,x.time,x.amount,norm(x.desc)].join('|');
 function load(){
   const a=json(K.exp,[]),r=json(K.rec,[]);
   S={exp:(Array.isArray(a)?a:[]).filter(Boolean).map(cleanExp),rec:(Array.isArray(r)?r:[]).filter(Boolean).map(cleanRec),
-    day:+get(K.day,0)||0,month:+get(K.month,0)||0,income:+get(K.income,0)||0,pct:+get(K.pct,80)||80,freq:get(K.freq,'mensual'),payday:+get(K.payday,'5'),since:get(K.since,''),inc:list(json(K.inc,[])).map(cleanInc),alerts:get(K.alerts,'true')!=='false',cats:json(K.cats,{})};
+    day:+get(K.day,0)||0,month:+get(K.month,0)||0,income:+get(K.income,0)||0,pct:+get(K.pct,80)||80,freq:get(K.freq,'mensual'),payday:+get(K.payday,'5'),since:get(K.since,''),wincome:+get(K.wincome,0)||0,week:+get(K.week,0)||0,inc:list(json(K.inc,[])).map(cleanInc),alerts:get(K.alerts,'true')!=='false',cats:json(K.cats,{})};
+  /* Antes el sueldo semanal se guardaba en el mismo campo que el mensual */
+  if(S.freq==='semanal'&&get(K.wincome,null)===null&&S.income){S.wincome=S.income;S.income=0;set(K.wincome,String(S.wincome));set(K.income,'0')}
   S.seen=new Set([...list(json(K.seen,[])),...S.exp.filter(x=>x.method==='applepay').map(payKey)]);
   set(K.seen,JSON.stringify([...S.seen]));
 }
 const save=()=>{set(K.exp,JSON.stringify(S.exp));set(K.rec,JSON.stringify(S.rec));set(K.inc,JSON.stringify(S.inc));set(K.seen,JSON.stringify([...S.seen]))};
-function saveSettings(){for(const k of['day','month','income','pct','alerts','freq','payday','since'])set(K[k],String(S[k]));set(K.cats,JSON.stringify(S.cats))}
+function saveSettings(){for(const k of['day','month','income','pct','alerts','freq','payday','since','wincome','week'])set(K[k],String(S[k]));set(K.cats,JSON.stringify(S.cats))}
 
 /* ---------- cálculo ---------- */
 const inMonth=ym=>S.exp.filter(x=>x.date.startsWith(ym));
@@ -204,9 +207,9 @@ const inMonth=ym=>S.exp.filter(x=>x.date.startsWith(ym));
    Un "Sueldo" anotado a mano reemplaza al configurado (el del mes, o el de esa semana). */
 function incomes(ym=today().slice(0,7)){
   const l=S.inc.filter(x=>x.date.startsWith(ym));
-  if(!S.income)return l;
+  if(!(S.freq==='semanal'?S.wincome:S.income))return l;
   const real=S.inc.filter(x=>norm(x.source)==='sueldo');
-  const auto=(date,note)=>({id:'',date,amount:S.income,source:'Sueldo',note});
+  const auto=(date,note)=>({id:'',date,amount:S.freq==='semanal'?S.wincome:S.income,source:'Sueldo',note});
   if(S.freq==='semanal'){
     const gap=(a,b)=>Math.abs(Math.round((fromISO(a)-fromISO(b))/864e5));
     for(let d=1;d<=daysIn(ym);d++){
@@ -220,19 +223,41 @@ function incomes(ym=today().slice(0,7)){
   }
   return l;
 }
-const limit=()=>S.month||sum(incomes());
+/* Período del presupuesto: el mes, o la semana que parte el día de pago */
+function period(){
+  const t=today();
+  if(S.freq!=='semanal'){const ym=t.slice(0,7);return{week:false,from:ym+'-01',to:`${ym}-${daysIn(ym)}`,limit:S.month||sum(incomes())}}
+  const from=addDays(t,-((fromISO(t).getDay()-S.payday+7)%7)),to=addDays(from,6);
+  const inc=S.inc.filter(x=>x.date>=from&&x.date<=to),extra=sum(inc.filter(x=>norm(x.source)!=='sueldo')),real=sum(inc)-extra;
+  const base=real||S.wincome;
+  return{week:true,from,to,limit:S.week||(base?base+extra:0)};
+}
+const spentIn=p=>sum(S.exp.filter(x=>x.date>=p.from&&x.date<=p.to));
+/* Fijos que hay que pagar dentro del período */
+function dueIn(p){
+  if(!p.week)return pending();
+  const list=[],cur=today().slice(0,7);
+  for(const r of S.rec){
+    for(const ym of new Set([p.from.slice(0,7),p.to.slice(0,7)])){
+      const date=`${ym}-${String(Math.min(r.day,daysIn(ym))).padStart(2,'0')}`;
+      const done=r.skip===ym||paid(r,ym);
+      if(!done&&date<=p.to&&(date>=p.from||ym===cur)){list.push(r);break}
+    }
+  }
+  return list;
+}
 function paid(r,ym){return inMonth(ym).some(x=>x.recId===r.id||(norm(x.desc)===norm(r.name)))}
 const pending=()=>{const ym=today().slice(0,7);return S.rec.filter(r=>r.skip!==ym&&!paid(r,ym))};
 const isFixed=x=>x.recId||S.rec.some(r=>norm(r.name)===norm(x.desc));
-/* Disponible hoy: (límite - gastado antes de hoy - fijos por pagar) / días restantes - gastado hoy */
+/* Disponible hoy: (tope - gastado antes de hoy - fijos por pagar) / días que quedan - gastado hoy */
 function budget(){
-  const t=today(),ym=t.slice(0,7),list=inMonth(ym),spent=sum(list);
-  const todayVar=sum(list.filter(x=>x.date===t&&!isFixed(x))),pend=sum(pending()),left=daysIn(ym)-new Date().getDate()+1;
-  const free=limit()?limit()-spent-pend:null;
+  const t=today(),p=period(),list=inMonth(t.slice(0,7)),spent=spentIn(p);
+  const todayVar=sum(list.filter(x=>x.date===t&&!isFixed(x))),pend=sum(dueIn(p)),left=Math.round((fromISO(p.to)-fromISO(t))/864e5)+1;
+  const free=p.limit?p.limit-spent-pend:null;
   let perDay=null;
-  if(limit())perDay=Math.floor((free+todayVar)/left);
+  if(p.limit)perDay=Math.floor((free+todayVar)/left);
   if(S.day)perDay=perDay===null?S.day:Math.min(perDay,S.day);
-  return{spent,pend,free,left,perDay,todayVar,todayAll:sum(list.filter(x=>x.date===t)),canToday:perDay===null?null:perDay-todayVar};
+  return{p,spent,monthSpent:sum(list),pend,free,left,perDay,todayVar,todayAll:sum(list.filter(x=>x.date===t)),canToday:perDay===null?null:perDay-todayVar};
 }
 function guess(desc){
   const d=norm(desc);if(!d)return'otro';
@@ -252,14 +277,14 @@ async function notify(title,body){
   try{const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.showNotification(title,{body,icon:'icon.png',tag:'gastos'});else new Notification(title,{body})}catch{}
 }
 function add(data){
-  const before=sum(inMonth(today().slice(0,7)));
+  const before=spentIn(period());
   const x=cleanExp({time:new Date().toTimeString().slice(0,5),date:today(),...data,id:uid('g_'),category:data.category||guess(data.desc)});
   S.exp.unshift(x);save();render();
-  const after=sum(inMonth(today().slice(0,7))),L=limit();
+  const P=period(),after=spentIn(P),L=P.limit;
   let msg=`Guardado: ${clp(x.amount)} · ${cat(x.category).label}`;
-  if(S.alerts&&L&&x.date.startsWith(today().slice(0,7))){
+  if(S.alerts&&L&&x.date>=P.from&&x.date<=P.to){
     const crossed=p=>before<L*p/100&&after>=L*p/100;
-    if(crossed(100)||crossed(S.pct)){msg=`⚠️ Llevas el ${Math.floor(after/L*100)}% de tu límite mensual`;notify('Mis Gastos',msg)}
+    if(crossed(100)||crossed(S.pct)){msg=`⚠️ Llevas el ${Math.floor(after/L*100)}% de tu límite ${P.week?'semanal':'mensual'}`;notify('Mis Gastos',msg)}
   }
   const cb=S.cats[x.category];
   if(S.alerts&&cb&&sum(inMonth(x.date.slice(0,7)).filter(e=>e.category===x.category))>cb)msg=`⚠️ Pasaste la meta de ${cat(x.category).label}`;
@@ -288,10 +313,10 @@ function renderHome(){
   const b=budget(),has=b.canToday!==null;
   $('#hero').innerHTML=(has?
     `<div class="mut">${b.canToday>=0?'Hoy todavía puedes gastar':'Hoy te pasaste por'}</div><div class="big ${b.canToday<0?'neg':''}">${clp(Math.abs(b.canToday))}</div>`+
-    (limit()?`<div class="mut">${b.free>=0?`${clp(b.free)} libres para ${b.left} día${b.left>1?'s':''}, ya descontados tus fijos`:`Con los fijos pendientes, el mes queda ${clp(-b.free)} en rojo`}</div>${bar(b.spent,limit())}`:bar(b.todayVar,S.day))
+    (b.p.limit?`<div class="mut">${b.free>=0?`${clp(b.free)} libres ${b.p.week?'de esta semana ':''}para ${b.left} día${b.left>1?'s':''}, ya descontados tus fijos`:`Con los fijos pendientes, ${b.p.week?'la semana queda':'el mes queda'} ${clp(-b.free)} en rojo`}</div>${bar(b.spent,b.p.limit)}`:bar(b.todayVar,S.day))
     :`<div class="mut">Gastado hoy</div><div class="big">${clp(b.todayAll)}</div><button class="link" data-goals>Configura tu sueldo para saber cuánto puedes gastar al día →</button>`)+
-    `<div class="kpis"><div><b>${clp(b.todayAll)}</b><span>Hoy</span></div><div><b>${clp(b.spent)}</b><span>Este mes</span></div><div><b>${clp(b.pend)}</b><span>Fijos por pagar</span></div></div>`+
-    (incomes().length?`<button class="head" data-go="stats" style="width:100%;margin-top:12px"><span class="mut">Ingresos del mes ${clp(sum(incomes()))}</span><span class="mut">Balance <b class="${sum(incomes())<b.spent?'neg':''}">${clp(sum(incomes())-b.spent)}</b></span></button>`:'');
+    `<div class="kpis"><div><b>${clp(b.todayAll)}</b><span>Hoy</span></div><div><b>${clp(b.spent)}</b><span>${b.p.week?'Esta semana':'Este mes'}</span></div><div><b>${clp(b.pend)}</b><span>Fijos por pagar</span></div></div>`+
+    (incomes().length?`<button class="head" data-go="stats" style="width:100%;margin-top:12px"><span class="mut">Ingresos del mes ${clp(sum(incomes()))}</span><span class="mut">Balance <b class="${sum(incomes())<b.monthSpent?'neg':''}">${clp(sum(incomes())-b.monthSpent)}</b></span></button>`:'');
   const c={};S.exp.filter(x=>!isFixed(x)).forEach(x=>{const k=norm(x.desc)+'|'+x.amount;(c[k]??={n:0,x}).n++});
   const top=Object.values(c).filter(o=>o.n>1).sort((a,b)=>b.n-a.n).slice(0,5);
   $('#repeat').innerHTML=top.map(o=>`<button class="chip" data-repeat="${esc(o.x.id)}">↻ ${esc(o.x.desc)} ${clp(o.x.amount)}</button>`).join('');
@@ -414,16 +439,18 @@ function recSheet(id){
 function goalsSheet(){
   const inp=(n,l,v,ph='')=>`<label class="lbl">${l}<input class="field" name="${n}" data-money inputmode="numeric" value="${dots(v)}" placeholder="${ph}"></label>`;
   const f=sheet('Sueldo y metas',`<div class="lbl">¿Cada cuánto te pagan el sueldo?</div>${chips('freq',[['mensual','Mensual'],['semanal','Semanal']],S.freq)}`+
-    inp('income','Sueldo (lo que recibes en cada pago)',S.income)+
-    `<div class="stack" id="weekly" ${S.freq==='semanal'?'':'hidden'}><div class="lbl">¿Qué día te pagan?</div>${chips('payday',[['1','Lun'],['2','Mar'],['3','Mié'],['4','Jue'],['5','Vie'],['6','Sáb'],['0','Dom']],String(S.payday))}
-    <label class="lbl">Contar pagos desde<input class="field" type="date" name="since" value="${S.since||today().slice(0,8)+'01'}"></label></div>`+inp('month','Máximo a gastar al mes (opcional)',S.month,'Vacío = todos tus ingresos')+inp('day','Tope diario (opcional)',S.day)+
+    `<div class="stack" id="monthly" ${S.freq==='semanal'?'hidden':''}>${inp('income','Sueldo mensual',S.income)}${inp('month','Máximo a gastar al mes (opcional)',S.month,'Vacío = todos tus ingresos')}</div>`+
+    `<div class="stack" id="weekly" ${S.freq==='semanal'?'':'hidden'}>${inp('wincome','Sueldo semanal',S.wincome)}${inp('week','Máximo a gastar a la semana (opcional)',S.week,'Vacío = tu sueldo semanal')}
+    <div class="lbl">¿Qué día te pagan?</div>${chips('payday',[['1','Lun'],['2','Mar'],['3','Mié'],['4','Jue'],['5','Vie'],['6','Sáb'],['0','Dom']],String(S.payday))}
+    <label class="lbl">Contar ingresos desde<input class="field" type="date" name="since" value="${S.since||today().slice(0,8)+'01'}"></label></div>`+
+    inp('day','Tope diario (opcional)',S.day)+
     `<div class="lbl">Avisarme al llegar al</div>${chips('pct',[['70','70%'],['80','80%'],['90','90%']],String(S.pct))}
     <label class="row"><input type="checkbox" name="alerts" ${S.alerts?'checked':''}> Alertas activadas</label>
     <div class="lbl">Metas por categoría (opcional)</div>${CATS.map(c=>inp('c_'+c.id,c.emoji+' '+c.label,+S.cats[c.id]||0)).join('')}
     <button class="btn pri">Guardar</button>`,
-  f=>{const d=new FormData(f);for(const k of['income','month','day'])S[k]=money(d.get(k));S.pct=+d.get('pct');S.freq=d.get('freq');S.payday=+d.get('payday');S.since=d.get('since')||'';S.alerts=d.has('alerts');
+  f=>{const d=new FormData(f);for(const k of['income','month','wincome','week','day'])S[k]=money(d.get(k));S.pct=+d.get('pct');S.freq=d.get('freq');S.payday=+d.get('payday');S.since=d.get('since')||'';S.alerts=d.has('alerts');
     S.cats={};CATS.forEach(c=>{const v=money(d.get('c_'+c.id));if(v)S.cats[c.id]=v});saveSettings();render();toast('Metas guardadas')});
-  f.addEventListener('click',e=>{if(e.target.dataset.pick==='freq')f.querySelector('#weekly').hidden=e.target.dataset.v!=='semanal'});
+  f.addEventListener('click',e=>{if(e.target.dataset.pick==='freq'){const w=e.target.dataset.v==='semanal';f.querySelector('#weekly').hidden=!w;f.querySelector('#monthly').hidden=w}});
 }
 function paySheet(){
   const base=location.protocol.startsWith('http')?location.href.split(/[?#]/)[0]:'https://TU-DIRECCION/';
@@ -451,12 +478,12 @@ function addPaste(text){
   const fresh=found.filter(n=>!(n.stamped&&S.seen.has(payKey(n)))&&!old.some(x=>x.method==='applepay'&&x.date===n.date&&x.amount===n.amount&&x.desc===n.desc&&(!n.stamped||x.time===n.time)));
   if(!fresh.length)return toast('Esos pagos ya estaban anotados');
   const added=fresh.map(n=>cleanExp({...n,id:uid('g_'),category:guess(n.desc)}));
-  const before=sum(inMonth(today().slice(0,7)));
+  const before=spentIn(period());
   const keys=fresh.filter(n=>n.stamped).map(payKey);keys.forEach(k=>S.seen.add(k));
   S.exp.unshift(...added);save();render();
-  const after=sum(inMonth(today().slice(0,7))),L=limit(),skipped=found.length-fresh.length;
+  const P=period(),after=spentIn(P),L=P.limit,skipped=found.length-fresh.length;
   let msg=`${added.length} pago${added.length>1?'s':''} anotado${added.length>1?'s':''}: ${clp(sum(added))}${skipped?` (${skipped} ya estaba${skipped>1?'n':''})`:''}`;
-  if(S.alerts&&L&&[S.pct,100].some(q=>before<L*q/100&&after>=L*q/100)){msg=`⚠️ Llevas el ${Math.floor(after/L*100)}% de tu límite mensual`;notify('Mis Gastos',msg)}
+  if(S.alerts&&L&&[S.pct,100].some(q=>before<L*q/100&&after>=L*q/100)){msg=`⚠️ Llevas el ${Math.floor(after/L*100)}% de tu límite ${P.week?'semanal':'mensual'}`;notify('Mis Gastos',msg)}
   toast(msg,'Deshacer',()=>{S.exp=S.exp.filter(x=>!added.some(n=>n.id===x.id));keys.forEach(k=>S.seen.delete(k));save();render()});
 }
 $('#pasteBtn').onclick=()=>{if(!navigator.clipboard?.readText)return toast('Pega el texto en la casilla rápida');navigator.clipboard.readText().then(addPaste,()=>toast('No se pudo leer lo copiado'))};
@@ -469,7 +496,7 @@ function download(content,name,type){
     return navigator.share({files:[file]}).then(()=>true,e=>e.name==='AbortError'?false:viaLink());
   return Promise.resolve(viaLink());
 }
-const backup=()=>JSON.stringify({version:3,exportedAt:new Date().toISOString(),dailyBudget:S.day,monthlyBudget:S.month,monthlyIncome:S.income,alertPct:S.pct,alertsEnabled:S.alerts,salaryFrequency:S.freq,payday:S.payday,salarySince:S.since,categoryBudgets:S.cats,expenses:S.exp,recurring:S.rec,incomes:S.inc,seenPayments:[...S.seen]},null,2);
+const backup=()=>JSON.stringify({version:3,exportedAt:new Date().toISOString(),dailyBudget:S.day,monthlyBudget:S.month,monthlyIncome:S.income,alertPct:S.pct,alertsEnabled:S.alerts,salaryFrequency:S.freq,payday:S.payday,salarySince:S.since,weeklyIncome:S.wincome,weeklyBudget:S.week,categoryBudgets:S.cats,expenses:S.exp,recurring:S.rec,incomes:S.inc,seenPayments:[...S.seen]},null,2);
 /* Punto y coma: Excel en español (Chile) separa así las columnas */
 function csv(){
   const q=v=>{let s=String(v);if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
@@ -486,6 +513,8 @@ function importData(text){
     if(Array.isArray(d.recurring))S.rec=d.recurring.filter(Boolean).map(cleanRec);
     for(const[k,n]of[['day','dailyBudget'],['month','monthlyBudget'],['income','monthlyIncome'],['pct','alertPct']])if(Number.isFinite(d[n]))S[k]=d[n];
     if(['mensual','semanal'].includes(d.salaryFrequency)){S.freq=d.salaryFrequency;S.payday=+d.payday||0;S.since=validDate(d.salarySince)?d.salarySince:''}
+    if(Number.isFinite(d.weeklyIncome))S.wincome=d.weeklyIncome;
+    if(Number.isFinite(d.weeklyBudget))S.week=d.weeklyBudget;
     if(typeof d.alertsEnabled==='boolean')S.alerts=d.alertsEnabled;
     if(d.categoryBudgets&&typeof d.categoryBudgets==='object')S.cats=d.categoryBudgets;
     save();saveSettings();render();toast('Respaldo importado');
