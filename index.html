@@ -137,7 +137,7 @@ code{word-break:break-all;background:var(--soft);padding:10px;border-radius:10px
 
 <script>
 'use strict';
-const K={exp:'mis_gastos_clp_v1',rec:'mis_gastos_rec_v1',day:'mis_gastos_budget_v1',month:'mis_gastos_month_budget_v1',income:'mis_gastos_income_v1',pct:'mis_gastos_alert_pct_v1',alerts:'mis_gastos_alerts_enabled_v1',theme:'mis_gastos_theme_v1',cats:'mis_gastos_cat_budget_v1',inc:'mis_gastos_ingresos_v1',freq:'mis_gastos_sueldo_freq_v1',payday:'mis_gastos_dia_pago_v1',since:'mis_gastos_sueldo_desde_v1',backup:'mis_gastos_last_backup_v1'};
+const K={exp:'mis_gastos_clp_v1',rec:'mis_gastos_rec_v1',day:'mis_gastos_budget_v1',month:'mis_gastos_month_budget_v1',income:'mis_gastos_income_v1',pct:'mis_gastos_alert_pct_v1',alerts:'mis_gastos_alerts_enabled_v1',theme:'mis_gastos_theme_v1',cats:'mis_gastos_cat_budget_v1',inc:'mis_gastos_ingresos_v1',seen:'mis_gastos_pagos_vistos_v1',freq:'mis_gastos_sueldo_freq_v1',payday:'mis_gastos_dia_pago_v1',since:'mis_gastos_sueldo_desde_v1',backup:'mis_gastos_last_backup_v1'};
 const CATS=[['comida','Comida','🍔','almuerzo|cena|desayuno|sushi|pizza|mcdonalds?|burger|pan|panaderia|restaurante?|comida|rappi|pedidos ?ya|kfc|subway|dominos|completo|empanadas?'],
 ['cafe','Café / Snack','☕','cafe|cafeteria|starbucks|juan valdez|snack|bebida|helado|dulces?|dunkin|castano'],
 ['super','Super','🛒','lider|jumbo|unimarc|tottus|santa isabel|acuenta|super|supermercado|mercado|feria|alvi|almacen|minimarket'],
@@ -185,12 +185,17 @@ const cleanRec=r=>({id:String(r.id||uid('r_')),name:String(r.name||'Gasto fijo')
 let S;
 const cleanInc=x=>({id:String(x.id||uid('i_')),date:validDate(x.date)?x.date:today(),amount:Math.max(0,Math.round(+x.amount||0)),source:String(x.source||'Otro').trim().slice(0,40)||'Otro',note:String(x.note||'').trim().slice(0,80)});
 const list=v=>(Array.isArray(v)?v:[]).filter(Boolean);
+
+/* Pagos de Apple Pay ya procesados: aunque los borres o edites, no se vuelven a pegar */
+const payKey=x=>[x.date,x.time,x.amount,norm(x.desc)].join('|');
 function load(){
   const a=json(K.exp,[]),r=json(K.rec,[]);
   S={exp:(Array.isArray(a)?a:[]).filter(Boolean).map(cleanExp),rec:(Array.isArray(r)?r:[]).filter(Boolean).map(cleanRec),
     day:+get(K.day,0)||0,month:+get(K.month,0)||0,income:+get(K.income,0)||0,pct:+get(K.pct,80)||80,freq:get(K.freq,'mensual'),payday:+get(K.payday,'5'),since:get(K.since,''),inc:list(json(K.inc,[])).map(cleanInc),alerts:get(K.alerts,'true')!=='false',cats:json(K.cats,{})};
+  S.seen=new Set([...list(json(K.seen,[])),...S.exp.filter(x=>x.method==='applepay').map(payKey)]);
+  set(K.seen,JSON.stringify([...S.seen]));
 }
-const save=()=>{set(K.exp,JSON.stringify(S.exp));set(K.rec,JSON.stringify(S.rec));set(K.inc,JSON.stringify(S.inc))};
+const save=()=>{set(K.exp,JSON.stringify(S.exp));set(K.rec,JSON.stringify(S.rec));set(K.inc,JSON.stringify(S.inc));set(K.seen,JSON.stringify([...S.seen]))};
 function saveSettings(){for(const k of['day','month','income','pct','alerts','freq','payday','since'])set(K[k],String(S[k]));set(K.cats,JSON.stringify(S.cats))}
 
 /* ---------- cálculo ---------- */
@@ -443,15 +448,16 @@ function addPaste(text){
   }).filter(Boolean);
   if(!found.length)return toast('No hay pagos copiados. Revisa tu atajo.');
   const old=[...S.exp];
-  const fresh=found.filter(n=>!old.some(x=>x.method==='applepay'&&x.date===n.date&&x.amount===n.amount&&x.desc===n.desc&&(!n.stamped||x.time===n.time)));
+  const fresh=found.filter(n=>!(n.stamped&&S.seen.has(payKey(n)))&&!old.some(x=>x.method==='applepay'&&x.date===n.date&&x.amount===n.amount&&x.desc===n.desc&&(!n.stamped||x.time===n.time)));
   if(!fresh.length)return toast('Esos pagos ya estaban anotados');
   const added=fresh.map(n=>cleanExp({...n,id:uid('g_'),category:guess(n.desc)}));
   const before=sum(inMonth(today().slice(0,7)));
+  const keys=fresh.filter(n=>n.stamped).map(payKey);keys.forEach(k=>S.seen.add(k));
   S.exp.unshift(...added);save();render();
   const after=sum(inMonth(today().slice(0,7))),L=limit(),skipped=found.length-fresh.length;
   let msg=`${added.length} pago${added.length>1?'s':''} anotado${added.length>1?'s':''}: ${clp(sum(added))}${skipped?` (${skipped} ya estaba${skipped>1?'n':''})`:''}`;
   if(S.alerts&&L&&[S.pct,100].some(q=>before<L*q/100&&after>=L*q/100)){msg=`⚠️ Llevas el ${Math.floor(after/L*100)}% de tu límite mensual`;notify('Mis Gastos',msg)}
-  toast(msg,'Deshacer',()=>{S.exp=S.exp.filter(x=>!added.some(n=>n.id===x.id));save();render()});
+  toast(msg,'Deshacer',()=>{S.exp=S.exp.filter(x=>!added.some(n=>n.id===x.id));keys.forEach(k=>S.seen.delete(k));save();render()});
 }
 $('#pasteBtn').onclick=()=>{if(!navigator.clipboard?.readText)return toast('Pega el texto en la casilla rápida');navigator.clipboard.readText().then(addPaste,()=>toast('No se pudo leer lo copiado'))};
 
@@ -463,7 +469,7 @@ function download(content,name,type){
     return navigator.share({files:[file]}).then(()=>true,e=>e.name==='AbortError'?false:viaLink());
   return Promise.resolve(viaLink());
 }
-const backup=()=>JSON.stringify({version:3,exportedAt:new Date().toISOString(),dailyBudget:S.day,monthlyBudget:S.month,monthlyIncome:S.income,alertPct:S.pct,alertsEnabled:S.alerts,salaryFrequency:S.freq,payday:S.payday,salarySince:S.since,categoryBudgets:S.cats,expenses:S.exp,recurring:S.rec,incomes:S.inc},null,2);
+const backup=()=>JSON.stringify({version:3,exportedAt:new Date().toISOString(),dailyBudget:S.day,monthlyBudget:S.month,monthlyIncome:S.income,alertPct:S.pct,alertsEnabled:S.alerts,salaryFrequency:S.freq,payday:S.payday,salarySince:S.since,categoryBudgets:S.cats,expenses:S.exp,recurring:S.rec,incomes:S.inc,seenPayments:[...S.seen]},null,2);
 /* Punto y coma: Excel en español (Chile) separa así las columnas */
 function csv(){
   const q=v=>{let s=String(v);if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
@@ -475,6 +481,7 @@ function importData(text){
   if(!d||!Array.isArray(d.expenses))return toast('Ese archivo no es un respaldo válido');
   confirmSheet('Importar respaldo',`El archivo tiene ${d.expenses.length} gastos. Reemplazará los ${S.exp.length} que hay ahora.`,'Reemplazar mis datos',()=>{
     S.exp=d.expenses.filter(Boolean).map(cleanExp);
+    list(d.seenPayments).forEach(k=>S.seen.add(String(k)));
     if(Array.isArray(d.incomes))S.inc=list(d.incomes).map(cleanInc);
     if(Array.isArray(d.recurring))S.rec=d.recurring.filter(Boolean).map(cleanRec);
     for(const[k,n]of[['day','dailyBudget'],['month','monthlyBudget'],['income','monthlyIncome'],['pct','alertPct']])if(Number.isFinite(d[n]))S[k]=d[n];
